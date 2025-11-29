@@ -12,11 +12,11 @@ A beautiful Rust TUI for comparing git branches with inline editing.
 **Milestone**: See split panes, press q to quit
 
 ## Phase 2: Git Integration
-- [ ] 2.1 Create `src/git.rs` - `get_changed_files()` function
-- [ ] 2.2 Add `get_file_diff()` function to git.rs
-- [ ] 2.3 Update `app.rs` - load repo, base/head branches, file list
-- [ ] 2.4 Wire file list to left pane rendering
-- [ ] 2.5 Handle CLI args (base branch, --repo flag)
+- [x] 2.1 Create `src/git.rs` - `get_changed_files()` function
+- [x] 2.2 Add `get_file_diff()` function to git.rs
+- [x] 2.3 Update `app.rs` - load repo, base/head branches, file list
+- [x] 2.4 Wire file list to left pane rendering
+- [x] 2.5 Handle CLI args (base branch, --repo flag)
 
 **Milestone**: See actual changed files from repo
 

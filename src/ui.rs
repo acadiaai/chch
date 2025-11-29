@@ -7,6 +7,7 @@ use ratatui::{
 };
 
 use crate::app::{App, Mode, Pane};
+use crate::git::{DiffLineType, FileStatus};
 use crate::theme;
 
 /// Render the entire UI
@@ -50,28 +51,86 @@ fn render_file_tree(frame: &mut Frame, app: &App, area: Rect) {
         theme::BORDER_UNFOCUSED
     };
 
-    let title = format!(" Files {} ", if is_focused { "●" } else { "○" });
+    let file_count = app.files.len();
+    let title = format!(
+        " Files ({}) {} ",
+        file_count,
+        if is_focused { "●" } else { "○" }
+    );
 
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
 
-    // Placeholder content
-    let content = vec![
-        Line::from(Span::styled(
-            "  No files loaded yet",
-            Style::default().fg(theme::DIMMED),
-        )),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  (Phase 2 will add git integration)",
-            Style::default().fg(theme::DIMMED),
-        )),
-    ];
+    let inner_area = block.inner(area);
+    frame.render_widget(block, area);
 
-    let paragraph = Paragraph::new(content).block(block);
-    frame.render_widget(paragraph, area);
+    if app.files.is_empty() {
+        // Show error or empty state
+        let msg = if let Some(ref err) = app.error_message {
+            err.as_str()
+        } else {
+            "No changed files"
+        };
+        let content = vec![Line::from(Span::styled(
+            format!("  {}", msg),
+            Style::default().fg(theme::DIMMED),
+        ))];
+        let paragraph = Paragraph::new(content);
+        frame.render_widget(paragraph, inner_area);
+        return;
+    }
+
+    // Build file list
+    let mut lines: Vec<Line> = Vec::new();
+
+    for (idx, file) in app.files.iter().enumerate() {
+        let is_selected = idx == app.selected_file_idx;
+
+        // Get icon and color based on status
+        let (icon, color) = match file.status {
+            FileStatus::Added => (theme::icons::ADDED, theme::ADDED),
+            FileStatus::Modified => (theme::icons::MODIFIED, theme::MODIFIED),
+            FileStatus::Deleted => (theme::icons::DELETED, theme::DELETED),
+            FileStatus::Renamed => (theme::icons::RENAMED, theme::MODIFIED),
+        };
+
+        // Get file type icon
+        let file_icon = theme::icon_for_file(&file.path);
+
+        // Build the line
+        let prefix = if is_selected { "▸ " } else { "  " };
+        let style = if is_selected {
+            Style::default().fg(color).bold()
+        } else {
+            Style::default().fg(color)
+        };
+
+        // Extract just the filename for display
+        let display_name = file.path.rsplit('/').next().unwrap_or(&file.path);
+
+        let line = Line::from(vec![
+            Span::styled(prefix, style),
+            Span::styled(format!("{} ", icon), Style::default().fg(color)),
+            Span::styled(
+                format!("{} ", file_icon),
+                Style::default().fg(theme::DIMMED),
+            ),
+            Span::styled(display_name, style),
+        ]);
+
+        lines.push(line);
+    }
+
+    // Calculate visible range with scrolling
+    let visible_height = inner_area.height as usize;
+    let start = app.file_tree_scroll;
+    let end = (start + visible_height).min(lines.len());
+
+    let visible_lines: Vec<Line> = lines[start..end].to_vec();
+    let paragraph = Paragraph::new(visible_lines);
+    frame.render_widget(paragraph, inner_area);
 }
 
 /// Render the diff view pane
@@ -83,48 +142,86 @@ fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         theme::BORDER_UNFOCUSED
     };
 
-    let title = format!(" Diff {} ", if is_focused { "●" } else { "○" });
+    // Show current file name in title
+    let file_name = app
+        .files
+        .get(app.selected_file_idx)
+        .map(|f| f.path.as_str())
+        .unwrap_or("No file selected");
+
+    let title = format!(" {} {} ", file_name, if is_focused { "●" } else { "○" });
 
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
 
-    // Placeholder content
-    let content = vec![
-        Line::from(""),
-        Line::from(Span::styled(
-            "  Select a file to view diff",
-            Style::default().fg(theme::DIMMED),
-        )),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  Use j/k to navigate files",
-            Style::default().fg(theme::DIMMED),
-        )),
-        Line::from(Span::styled(
-            "  Press Tab to switch panes",
-            Style::default().fg(theme::DIMMED),
-        )),
-        Line::from(Span::styled(
-            "  Press ? for help",
-            Style::default().fg(theme::DIMMED),
-        )),
-        Line::from(Span::styled(
-            "  Press q to quit",
-            Style::default().fg(theme::DIMMED),
-        )),
-    ];
+    let inner_area = block.inner(area);
+    frame.render_widget(block, area);
 
-    let paragraph = Paragraph::new(content).block(block);
-    frame.render_widget(paragraph, area);
+    if app.current_diff.is_empty() {
+        let content = vec![
+            Line::from(""),
+            Line::from(Span::styled(
+                "  No diff to display",
+                Style::default().fg(theme::DIMMED),
+            )),
+        ];
+        let paragraph = Paragraph::new(content);
+        frame.render_widget(paragraph, inner_area);
+        return;
+    }
+
+    // Build diff lines
+    let mut lines: Vec<Line> = Vec::new();
+
+    for diff_line in &app.current_diff {
+        let (prefix, style) = match diff_line.line_type {
+            DiffLineType::Added => ("+", Style::default().fg(theme::ADDED)),
+            DiffLineType::Deleted => ("-", Style::default().fg(theme::DELETED)),
+            DiffLineType::Context => (" ", Style::default().fg(theme::TEXT)),
+            DiffLineType::Hunk => ("", Style::default().fg(theme::MODIFIED).bold()),
+        };
+
+        // Build line number gutter
+        let old_no = diff_line
+            .old_line_no
+            .map(|n| format!("{:4}", n))
+            .unwrap_or_else(|| "    ".to_string());
+        let new_no = diff_line
+            .new_line_no
+            .map(|n| format!("{:4}", n))
+            .unwrap_or_else(|| "    ".to_string());
+
+        let line = if diff_line.line_type == DiffLineType::Hunk {
+            Line::from(Span::styled(&diff_line.content, style))
+        } else {
+            Line::from(vec![
+                Span::styled(old_no, Style::default().fg(theme::DIMMED)),
+                Span::styled(" ", Style::default()),
+                Span::styled(new_no, Style::default().fg(theme::DIMMED)),
+                Span::styled(" │ ", Style::default().fg(theme::DIMMED)),
+                Span::styled(prefix, style),
+                Span::styled(&diff_line.content, style),
+            ])
+        };
+
+        lines.push(line);
+    }
+
+    // Calculate visible range with scrolling
+    let visible_height = inner_area.height as usize;
+    let max_scroll = lines.len().saturating_sub(visible_height);
+    let scroll = app.diff_scroll.min(max_scroll);
+    let end = (scroll + visible_height).min(lines.len());
+
+    let visible_lines: Vec<Line> = lines[scroll..end].to_vec();
+    let paragraph = Paragraph::new(visible_lines);
+    frame.render_widget(paragraph, inner_area);
 }
 
 /// Render the status bar
 fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
-    let base = app.base_branch.as_deref().unwrap_or("main");
-    let head = app.head_branch.as_deref().unwrap_or("HEAD");
-
     let mode_style = match app.mode {
         Mode::Normal => Style::default().fg(theme::MODIFIED).bold(),
         Mode::Editing => Style::default().fg(theme::ADDED).bold(),
@@ -132,14 +229,23 @@ fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
         Mode::Help => Style::default().fg(theme::DIMMED).bold(),
     };
 
+    let (added, modified, deleted) = app.file_stats();
+
     let status = Line::from(vec![
         Span::styled(format!(" {} ", app.mode_display()), mode_style),
         Span::styled(" │ ", Style::default().fg(theme::DIMMED)),
-        Span::styled(base, Style::default().fg(theme::DELETED)),
+        Span::styled(&app.base_branch, Style::default().fg(theme::DELETED)),
         Span::styled(" → ", Style::default().fg(theme::DIMMED)),
-        Span::styled(head, Style::default().fg(theme::ADDED)),
+        Span::styled(&app.head_branch, Style::default().fg(theme::ADDED)),
         Span::styled(" │ ", Style::default().fg(theme::DIMMED)),
-        Span::styled("branchcheck", Style::default().fg(theme::DIMMED)),
+        Span::styled(format!("+{}", added), Style::default().fg(theme::ADDED)),
+        Span::styled(" ", Style::default()),
+        Span::styled(
+            format!("~{}", modified),
+            Style::default().fg(theme::MODIFIED),
+        ),
+        Span::styled(" ", Style::default()),
+        Span::styled(format!("-{}", deleted), Style::default().fg(theme::DELETED)),
     ]);
 
     let paragraph = Paragraph::new(status).style(Style::default().bg(theme::BG_DARK));

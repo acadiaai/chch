@@ -1,4 +1,5 @@
 mod app;
+mod git;
 mod theme;
 mod ui;
 
