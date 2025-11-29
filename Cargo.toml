@@ -1,0 +1,34 @@
+[package]
+name = "branchcheck"
+version = "0.1.0"
+edition = "2024"
+description = "A beautiful TUI for comparing git branches with inline editing"
+authors = ["branchcheck authors"]
+
+[[bin]]
+name = "chch"
+path = "src/main.rs"
+
+[dependencies]
+# TUI framework
+ratatui = "0.28"
+crossterm = "0.28"
+
+# Git operations
+git2 = "0.19"
+
+# Vim-style text editing
+tui-textarea = "0.6"
+
+# Syntax highlighting
+syntect = "5.2"
+
+# CLI argument parsing
+clap = { version = "4.5", features = ["derive"] }
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Async runtime (for event handling)
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread"] }
