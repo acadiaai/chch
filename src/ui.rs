@@ -42,7 +42,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     }
 }
 
-/// Render the file tree pane
+/// Render the file tree pane with hierarchical structure
 fn render_file_tree(frame: &mut Frame, app: &App, area: Rect) {
     let is_focused = app.focused_pane == Pane::FileTree;
     let border_color = if is_focused {
@@ -66,7 +66,7 @@ fn render_file_tree(frame: &mut Frame, app: &App, area: Rect) {
     let inner_area = block.inner(area);
     frame.render_widget(block, area);
 
-    if app.files.is_empty() {
+    if app.flat_tree.is_empty() {
         // Show error or empty state
         let msg = if let Some(ref err) = app.error_message {
             err.as_str()
@@ -82,50 +82,101 @@ fn render_file_tree(frame: &mut Frame, app: &App, area: Rect) {
         return;
     }
 
-    // Build file list
+    // Build tree lines
     let mut lines: Vec<Line> = Vec::new();
 
-    for (idx, file) in app.files.iter().enumerate() {
-        let is_selected = idx == app.selected_file_idx;
+    for (idx, item) in app.flat_tree.iter().enumerate() {
+        let is_selected = idx == app.selected_idx;
 
-        // Get icon and color based on status
-        let (icon, color) = match file.status {
-            FileStatus::Added => (theme::icons::ADDED, theme::ADDED),
-            FileStatus::Modified => (theme::icons::MODIFIED, theme::MODIFIED),
-            FileStatus::Deleted => (theme::icons::DELETED, theme::DELETED),
-            FileStatus::Renamed => (theme::icons::RENAMED, theme::MODIFIED),
+        // Build tree guide prefix
+        let mut guide = String::new();
+        for &parent_is_last in &item.parent_is_last {
+            if parent_is_last {
+                guide.push_str("  ");
+            } else {
+                guide.push_str(&format!("{} ", theme::tree::PIPE));
+            }
+        }
+
+        // Add branch character for this item
+        if item.depth > 0 {
+            if item.is_last {
+                guide.push_str(&format!("{} ", theme::tree::ELBOW));
+            } else {
+                guide.push_str(&format!("{} ", theme::tree::TEE));
+            }
+        }
+
+        // Get color based on status
+        let color = if item.is_dir {
+            theme::TEXT
+        } else {
+            match item.status {
+                Some(FileStatus::Added) => theme::ADDED,
+                Some(FileStatus::Modified) => theme::MODIFIED,
+                Some(FileStatus::Deleted) => theme::DELETED,
+                Some(FileStatus::Renamed) => theme::MODIFIED,
+                None => theme::TEXT,
+            }
         };
 
-        // Get file type icon
-        let file_icon = theme::icon_for_file(&file.path);
+        // Get icon
+        let icon = if item.is_dir {
+            if item.expanded {
+                theme::icons::DIR_OPEN
+            } else {
+                theme::icons::DIR_CLOSED
+            }
+        } else {
+            // Status icon
+            match item.status {
+                Some(FileStatus::Added) => theme::icons::ADDED,
+                Some(FileStatus::Modified) => theme::icons::MODIFIED,
+                Some(FileStatus::Deleted) => theme::icons::DELETED,
+                Some(FileStatus::Renamed) => theme::icons::RENAMED,
+                None => " ",
+            }
+        };
 
-        // Build the line
-        let prefix = if is_selected { "▸ " } else { "  " };
+        // Get file type icon (only for files)
+        let type_icon = if item.is_dir {
+            ""
+        } else {
+            theme::icon_for_file(&item.path)
+        };
+
+        // Build style
         let style = if is_selected {
             Style::default().fg(color).bold()
         } else {
             Style::default().fg(color)
         };
 
-        // Extract just the filename for display
-        let display_name = file.path.rsplit('/').next().unwrap_or(&file.path);
+        // Selection indicator
+        let sel = if is_selected { "▸" } else { " " };
 
-        let line = Line::from(vec![
-            Span::styled(prefix, style),
+        // Build the line
+        let mut spans = vec![
+            Span::styled(sel.to_string(), style),
+            Span::styled(guide, Style::default().fg(theme::DIMMED)),
             Span::styled(format!("{} ", icon), Style::default().fg(color)),
-            Span::styled(
-                format!("{} ", file_icon),
-                Style::default().fg(theme::DIMMED),
-            ),
-            Span::styled(display_name, style),
-        ]);
+        ];
 
-        lines.push(line);
+        if !type_icon.is_empty() {
+            spans.push(Span::styled(
+                format!("{} ", type_icon),
+                Style::default().fg(theme::DIMMED),
+            ));
+        }
+
+        spans.push(Span::styled(item.name.clone(), style));
+
+        lines.push(Line::from(spans));
     }
 
     // Calculate visible range with scrolling
     let visible_height = inner_area.height as usize;
-    let start = app.file_tree_scroll;
+    let start = app.tree_scroll;
     let end = (start + visible_height).min(lines.len());
 
     let visible_lines: Vec<Line> = lines[start..end].to_vec();
@@ -143,11 +194,7 @@ fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     // Show current file name in title
-    let file_name = app
-        .files
-        .get(app.selected_file_idx)
-        .map(|f| f.path.as_str())
-        .unwrap_or("No file selected");
+    let file_name = app.selected_file_path().unwrap_or("No file selected");
 
     let title = format!(" {} {} ", file_name, if is_focused { "●" } else { "○" });
 
@@ -160,10 +207,20 @@ fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(block, area);
 
     if app.current_diff.is_empty() {
+        let msg = if app
+            .flat_tree
+            .get(app.selected_idx)
+            .map(|item| item.is_dir)
+            .unwrap_or(false)
+        {
+            "Select a file to view diff"
+        } else {
+            "No diff to display"
+        };
         let content = vec![
             Line::from(""),
             Line::from(Span::styled(
-                "  No diff to display",
+                format!("  {}", msg),
                 Style::default().fg(theme::DIMMED),
             )),
         ];
@@ -278,7 +335,7 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
         Line::from("  j/k        Move up/down"),
         Line::from("  gg/G       Go to top/bottom"),
         Line::from("  Tab        Switch pane"),
-        Line::from("  Enter      Expand/collapse"),
+        Line::from("  Enter/Space  Expand/collapse"),
         Line::from(""),
         Line::from(Span::styled(
             "Diff View",

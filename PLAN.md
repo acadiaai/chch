@@ -21,20 +21,20 @@ A beautiful Rust TUI for comparing git branches with inline editing.
 **Milestone**: See actual changed files from repo
 
 ## Phase 3: Navigation
-- [ ] 3.1 Add j/k navigation in file tree
-- [ ] 3.2 Add Tab to switch pane focus
-- [ ] 3.3 Load diff when file is selected
-- [ ] 3.4 Render diff with +/- line coloring
-- [ ] 3.5 Add gg/G for top/bottom navigation
+- [x] 3.1 Add j/k navigation in file tree
+- [x] 3.2 Add Tab to switch pane focus
+- [x] 3.3 Load diff when file is selected
+- [x] 3.4 Render diff with +/- line coloring
+- [x] 3.5 Add gg/G for top/bottom navigation
 
 **Milestone**: Navigate files, see diffs update
 
 ## Phase 4: Tree Structure
-- [ ] 4.1 Build hierarchical FileTree from flat paths
-- [ ] 4.2 Add expand/collapse with Enter/Space
-- [ ] 4.3 Render tree guide characters (│├└)
-- [ ] 4.4 Add NerdFont file type icons
-- [ ] 4.5 Color-code by status (green A, blue M, red D)
+- [x] 4.1 Build hierarchical FileTree from flat paths
+- [x] 4.2 Add expand/collapse with Enter/Space
+- [x] 4.3 Render tree guide characters (│├└)
+- [x] 4.4 Add NerdFont file type icons
+- [x] 4.5 Color-code by status (green A, blue M, red D)
 
 **Milestone**: Proper tree navigation with icons
 

@@ -1,6 +1,7 @@
 mod app;
 mod git;
 mod theme;
+mod tree;
 mod ui;
 
 use std::io::stdout;
